@@ -212,7 +212,9 @@ mod tests {
         let d = std::env::temp_dir().join(format!("satchel-bin-{name}-{}", std::process::id()));
         let _ = fs::remove_dir_all(&d);
         fs::create_dir_all(&d).unwrap();
-        d
+        // The bin writes down full names, but this one can have a short "RUNNER~1" in it.
+        let full = fs::canonicalize(&d).unwrap();
+        full.to_str().unwrap().trim_start_matches(r"\\?\").into()
     }
 
     /// Adds a deleted thing to a made-up bin.
