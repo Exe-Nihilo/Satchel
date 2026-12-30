@@ -1,6 +1,6 @@
 //! The sidebar: bookmarks in groups, and the drives below them.
 
-use super::{App, Cmd, Hit, Typing, bin, draw::field, marks, marks::Group, model};
+use super::{App, Cmd, Hit, Typing, bin, draw::field, folders, marks, marks::Group, model};
 use kit::{
     gfx::{Align, Canvas, GLYPHS},
     win::*,
@@ -150,6 +150,10 @@ impl App {
                 }
             }
             add("\u{E8F4}", "New group", Cmd::GroupNew);
+            if h == Hit::Side {
+                let on = folders::on();
+                add("\u{E838}", if on { "Give folders back to Windows" } else { "Open folders from Windows here" }, Cmd::Folders(!on));
+            }
         }
         self.open_menu(at, m);
     }

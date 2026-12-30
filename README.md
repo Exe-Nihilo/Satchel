@@ -18,8 +18,21 @@ uses the default apps chosen there.
 ## Use
 
 Opens from the menu under Files, or with Win+E while the shell runs (see
-Keybinds). It isn't Windows' default for folders, so other
-programs still open Explorer.
+Keybinds). Other programs open folders in Explorer, unless you change that:
+right-click the empty part of the sidebar and choose "Open folders from Windows
+here", or run
+
+    target\release\satchel.exe --folders on      and "off" to undo it
+
+This is for your user only and needs no administrator. "off" puts back what was
+set before. Turn it off before moving or deleting Satchel, or folders won't open.
+
+Programs that never ask Windows (they start Explorer by name, or have a "show in
+folder" button) are covered as well: a copy of Satchel without a window starts
+when you sign in, opens in Satchel what a new Explorer window was going to show,
+picked file included, and closes that window. Hold Shift to get Explorer anyway.
+Explorer keeps what Satchel can't show (Control Panel, zip files, phones), the
+windows that were already open, and new tabs in those.
 
     type anything        filter this folder; Ctrl+F also searches subfolders
     Enter, Backspace     open, go up; Alt+Left and Alt+Right go back and forward

@@ -1,17 +1,22 @@
 //! Satchel: a small themed file manager.
 //!
 //!   satchel [folder or file]
+//!   satchel --select <path>     its folder, with it picked
+//!   satchel --folders on|off    whether Windows opens folders with it
+//!   satchel --watch             catches Explorer windows (see watch.rs)
 
 #![windows_subsystem = "windows"]
 
 mod bin;
 mod draw;
+mod folders;
 mod map;
 mod marks;
 mod model;
 mod pictures;
 mod side;
 mod space;
+mod watch;
 
 use kit::{
     lens,
@@ -166,6 +171,8 @@ enum Cmd {
     GroupNew,
     GroupRename(usize),
     GroupRemove(usize),
+    /// Whether Windows opens folders with Satchel.
+    Folders(bool),
 }
 
 impl Cmd {
@@ -1240,6 +1247,11 @@ impl App {
             Cmd::Reveal => first.into_iter().for_each(|e| self.reveal_file(&e.path)),
             _ if self.run_side(c) => {}
             Cmd::Bin => drop(win::open("explorer.exe", "shell:RecycleBinFolder")),
+            Cmd::Folders(on) => match (folders::set(on), on) {
+                (true, true) => self.say("Windows now opens folders in Satchel", false),
+                (true, false) => self.say("Windows opens folders as it did before", false),
+                (false, _) => self.say("Windows didn't allow the change", true),
+            },
             _ => {}
         }
     }
@@ -2021,8 +2033,20 @@ fn post(to: &Sender<Msg>, w: H, m: Msg) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
+    if args.first().is_some_and(|a| a == "--folders") {
+        let ok = match args.get(1).map(String::as_str) {
+            Some("on") => folders::set(true),
+            Some("off") => folders::set(false),
+            _ => false,
+        };
+        std::process::exit(!ok as i32);
+    }
+    if args.first().is_some_and(|a| a == "--watch") {
+        return watch::run();
+    }
+    let select = args.first().filter(|a| *a == "--select").and(args.get(1)).map(|s| folders::argument(s));
     let script = args.iter().position(|a| a == "--do");
-    let start = args.first().filter(|_| script != Some(0)).map(|s| PathBuf::from(s.trim_matches('"')));
+    let start = args.first().filter(|_| script != Some(0)).map(|s| folders::argument(s));
     dpi_aware();
     // SAFETY: start-up calls, once, on the only thread that has windows.
     // OLE is needed for dragging.
@@ -2035,6 +2059,7 @@ fn main() {
     let r = Rect::new(m.area.l + (m.area.w() - w).max(0) / 2, m.area.t + (m.area.h() - h).max(0) / 2, w.min(m.area.w()), h.min(m.area.h()));
     let w = create_app("SatchelWindow", "Satchel", r);
     let (dir, file) = match start {
+        Some(_) if select.is_some() => (select.as_deref().and_then(Path::parent).map_or_else(theme::home, Path::to_owned), select),
         Some(p) if p == Path::new(bin::PLACE) => (p, None),
         Some(p) if p.is_file() => (p.parent().map(Path::to_owned).unwrap_or_default(), Some(p)),
         Some(p) => (std::path::absolute(&p).unwrap_or(p), None),
@@ -2051,6 +2076,10 @@ fn main() {
         SetTimer(w, 1, 250, 0);
         // With settings of its own it's a test, which shouldn't take the keyboard.
         ShowWindow(w, if std::env::var_os("SATCHEL_CONFIG").is_some() { 4 } else { 5 });
+    }
+    // Started by the watcher, which Windows doesn't let hand over the keyboard.
+    if args.iter().any(|a| a == "--front") {
+        bring(w);
     }
     pump();
     run_loop(pump);
