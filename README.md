@@ -6,11 +6,10 @@ A small themed file manager for Windows. Written in Rust without any third-party
     target\release\satchel.exe [folder]    run it
 
 The drawing, the glass, the menus and the theme come from libraries in the
-Sanctum (`kit` and `icon`) and common (`theme`) repositories, so those have to be in
-folders next to this one:
+`common` repository (`kit`, `theme` and `icon`), so that has to be in a folder next
+to this one:
 
     Repos\common
-    Repos\Sanctum
     Repos\Satchel
 
 It runs without the Sanctum shell. With it, it is in the menu, has a key, and
