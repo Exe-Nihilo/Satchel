@@ -34,6 +34,19 @@ picked file included, and closes that window. Hold Shift to get Explorer anyway.
 Explorer keeps what Satchel can't show (Control Panel, zip files, phones), the
 windows that were already open, and new tabs in those.
 
+Programs can also show Satchel where they show Windows' window for opening,
+saving or choosing a folder: "Open and save in programs with Satchel" in the
+same menu, or
+
+    target\release\satchel.exe --dialogs on      and "off" to undo it
+
+Restart programs that were running. This puts a small library of ours into every
+program that opens such a window, so do turn it on again after building a new
+version. Windows' own window still appears when Satchel can't do what a program
+asks (extra controls in the window, places that aren't on a disk) or doesn't
+start, in 32-bit programs, in those run as administrator, and in those that use
+the older kind of window.
+
     type anything        filter this folder; Ctrl+F also searches subfolders
     Enter, Backspace     open, go up; Alt+Left and Alt+Right go back and forward
     Ctrl+L               type a path

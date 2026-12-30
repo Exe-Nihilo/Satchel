@@ -198,7 +198,7 @@ impl App {
                 c.lit(r, radius, s, t.line());
             }
         };
-        let side = Rect { l: gap, t: y, r: gap + px(210.0), b: all.b - foot - gap / 2 };
+        let side = Rect { l: gap, t: y, r: gap + px(210.0), b: all.b - foot - gap / 2 - if self.pick.is_some() { bar + gap } else { 0 } };
         let inner = side.shrink(px(6.0) + (radius * 0.3) as i32);
         let wide = all.w() > px(700.0);
         let row = (font * 2.1) as i32;
@@ -389,10 +389,14 @@ impl App {
         }
 
         // ---- bottom line ----
+        self.draw_pick(&mut c, &mut hits, &t, Rect { l: gap + px(6.0), t: side.b + gap, r: all.r - gap, b: side.b + gap + bar });
         let fr = Rect { l: gap + px(6.0), t: all.b - foot - px(1.0), r: all.r - gap - px(6.0), b: all.b - px(1.0) };
         let picked = tb.chosen();
         let n = tb.shown.len();
         let mut text = format!("{n} {}", if n == 1 { "item" } else { "items" });
+        if let Some(what) = self.pick_title().filter(|_| picked.is_empty()) {
+            text = what.to_owned();
+        }
         if !picked.is_empty() {
             text += &format!("   {} picked", picked.len());
             let bytes: u64 = picked.iter().map(|e| e.size).sum();

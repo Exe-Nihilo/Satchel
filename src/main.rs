@@ -3,16 +3,20 @@
 //!   satchel [folder or file]
 //!   satchel --select <path>     its folder, with it picked
 //!   satchel --folders on|off    whether Windows opens folders with it
+//!   satchel --dialogs on|off    whether programs open and save with it
 //!   satchel --watch             catches Explorer windows (see watch.rs)
+//!   satchel --pick              picks something for another program (see pick.rs)
 
 #![windows_subsystem = "windows"]
 
 mod bin;
+mod dialogs;
 mod draw;
 mod folders;
 mod map;
 mod marks;
 mod model;
+mod pick;
 mod pictures;
 mod side;
 mod space;
@@ -90,6 +94,8 @@ enum Hit {
     Do(Cmd),
     PathBar,
     SearchBox,
+    /// The name in a picker.
+    NameBox,
     Tab(usize),
     CloseTab(usize),
     Item(usize),
@@ -173,6 +179,10 @@ enum Cmd {
     GroupRemove(usize),
     /// Whether Windows opens folders with Satchel.
     Folders(bool),
+    /// Whether programs show Satchel for opening and saving.
+    Dialogs(bool),
+    /// What only a picker has.
+    Pick(pick::Act),
 }
 
 impl Cmd {
@@ -424,6 +434,8 @@ struct App {
     ticks: u32,
     script: VecDeque<String>,
     script_at: Instant,
+    /// Another program waits for something to be picked.
+    pick: Option<pick::Pick>,
 }
 
 thread_local! {
@@ -650,6 +662,7 @@ impl App {
             ticks: 0,
             script: script.split(';').map(|s| s.trim().to_owned()).filter(|s| !s.is_empty()).collect(),
             script_at: Instant::now(),
+            pick: None,
         };
         a.add_tab(start);
         a.read_drives();
@@ -766,6 +779,7 @@ impl App {
         t.problem = None;
         t.watch = None;
         self.typing = None;
+        self.pick_moved();
         if self.t().bin() {
             self.leave_map();
         }
@@ -854,6 +868,10 @@ impl App {
         let t = self.t();
         let filter = if t.deep { "" } else { t.filter.text.as_str() };
         t.shown = model::arrange(&t.entries, filter, hidden, sort, reverse);
+        let t = &mut self.tabs[self.tab];
+        if let Some(p) = &self.pick {
+            t.shown.retain(|i| p.shows(&t.entries[*i]));
+        }
         let known: std::collections::HashSet<&PathBuf> = t.shown.iter().map(|i| &t.entries[*i].path).collect();
         t.picked.set.retain(|p| known.contains(p));
         t.picked.at = t.picked.at.min(t.shown.len().saturating_sub(1));
@@ -1049,6 +1067,9 @@ impl App {
         {
             return self.go(p);
         }
+        if self.pick.is_some() {
+            return self.pick_files(vec![e.path.clone()]);
+        }
         if !fileops::execute(self.w, &e.path, "") {
             self.say(format!("Windows couldn't open {}", e.name), true);
         }
@@ -1061,6 +1082,9 @@ impl App {
         let here = self.t().path.clone();
         let first = chosen.first().cloned();
         let mapped = self.t().map().is_some();
+        if let Cmd::Pick(a) = c {
+            return self.pick_act(a);
+        }
         if self.run_bin(c, &chosen) {
             return;
         }
@@ -1091,6 +1115,9 @@ impl App {
             Cmd::NewTab => self.add_tab(here),
             Cmd::CloseTab => self.close_tab(self.tab),
             Cmd::Open => {
+                if self.pick.is_some() && chosen.len() > 1 {
+                    return self.pick_act(pick::Act::Accept);
+                }
                 // One folder opens here; many things open one by one.
                 if picked.len() > 15 {
                     return self.say("That's a lot to open at once. Pick 15 or fewer", true);
@@ -1251,6 +1278,11 @@ impl App {
                 (true, true) => self.say("Windows now opens folders in Satchel", false),
                 (true, false) => self.say("Windows opens folders as it did before", false),
                 (false, _) => self.say("Windows didn't allow the change", true),
+            },
+            Cmd::Dialogs(on) => match (dialogs::set(on), on) {
+                (true, true) => self.say("Programs now open and save with Satchel. Restart those that are running", false),
+                (true, false) => self.say("Programs open and save with Windows' own window again", false),
+                (false, _) => self.say("That didn't work, so Windows' own window stays", true),
             },
             _ => {}
         }
@@ -1419,6 +1451,7 @@ impl App {
         let t = self.t();
         let all: Vec<&Entry> = t.shown.iter().map(|i| &t.entries[*i]).collect();
         t.picked.click(i, &all, ctrl, shift);
+        self.pick_follow();
         self.dirty = true;
     }
     fn hit(&self, x: i32, y: i32) -> Option<Hit> {
@@ -1463,6 +1496,9 @@ impl App {
                 0x1B => self.popup = None,
                 _ => {}
             }
+            return;
+        }
+        if self.typing.is_none() && self.pick_key(k, alt, ctrl, shift) {
             return;
         }
         if self.typing.is_some() || !self.t().filter.text.is_empty() {
@@ -1594,6 +1630,9 @@ impl App {
             return;
         }
         self.dirty = true;
+        if self.typing.is_none() && self.pick_char(c) {
+            return;
+        }
         match &mut self.typing {
             Some((_, f)) => f.insert(c.encode_utf8(&mut [0; 4])),
             None => {
@@ -1620,6 +1659,7 @@ impl App {
                 _ => self.typing = None,
             }
         }
+        self.pick_click(&hit);
         let strip = y < STRIP.get() && hit.is_some();
         if strip || matches!(hit, Some(Hit::Tab(_) | Hit::CloseTab(_))) {
             may_move();
@@ -1749,6 +1789,7 @@ impl App {
                     let hit: Vec<usize> = self.hits.iter().filter_map(|(r, h)| if let Hit::Item(i) = h { (r.l < b.r && r.r > b.l && r.t < b.b && r.b > b.t).then_some(*i) } else { None }).collect();
                     let t = self.t();
                     t.picked.set = hit.iter().map(|i| t.entries[t.shown[*i]].path.clone()).collect();
+                    self.pick_follow();
                     self.dirty = true;
                 }
                 _ => {}
@@ -1941,6 +1982,7 @@ impl App {
             Ev::Close if self.busy > 0 => self.say("Still working. Close again when that's done", true),
             // SAFETY: our own window, on its own thread.
             Ev::Close => unsafe {
+                self.pick.iter().for_each(|p| p.free_owner());
                 DestroyWindow(self.w);
             },
         }
@@ -2018,6 +2060,8 @@ impl App {
                 "drop" => self.dropped(fileops::pack(&[PathBuf::from(arg)])),
                 "undo" => self.run(Cmd::Undo),
                 "menu" => self.context(Point { x: self.area.l + self.area.w() / 3, y: self.area.t + self.row * 2 }),
+                "accept" => self.run(Cmd::Pick(pick::Act::Accept)),
+                "sure" => self.run(Cmd::Pick(pick::Act::Sure)),
                 "quit" => self.run(Cmd::Close),
                 _ => {}
             }
@@ -2033,10 +2077,11 @@ fn post(to: &Sender<Msg>, w: H, m: Msg) {
 
 fn main() {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    if args.first().is_some_and(|a| a == "--folders") {
+    if let Some(what) = args.first().filter(|a| *a == "--folders" || *a == "--dialogs") {
+        let set = if what == "--folders" { folders::set } else { dialogs::set };
         let ok = match args.get(1).map(String::as_str) {
-            Some("on") => folders::set(true),
-            Some("off") => folders::set(false),
+            Some("on") => set(true),
+            Some("off") => set(false),
             _ => false,
         };
         std::process::exit(!ok as i32);
@@ -2044,6 +2089,12 @@ fn main() {
     if args.first().is_some_and(|a| a == "--watch") {
         return watch::run();
     }
+    let picker = args.first().is_some_and(|a| a == "--pick").then(|| {
+        let mut s = vec![];
+        let _ = std::io::Read::read_to_end(&mut std::io::stdin(), &mut s);
+        pick::Pick::read(&String::from_utf8_lossy(&s))
+    });
+    let picking = picker.is_some();
     let select = args.first().filter(|a| *a == "--select").and(args.get(1)).map(|s| folders::argument(s));
     let script = args.iter().position(|a| a == "--do");
     let start = args.first().filter(|_| script != Some(0)).map(|s| folders::argument(s));
@@ -2059,6 +2110,7 @@ fn main() {
     let r = Rect::new(m.area.l + (m.area.w() - w).max(0) / 2, m.area.t + (m.area.h() - h).max(0) / 2, w.min(m.area.w()), h.min(m.area.h()));
     let w = create_app("SatchelWindow", "Satchel", r);
     let (dir, file) = match start {
+        Some(_) if picking => (picker.as_ref().map_or_else(theme::home, |p| p.start()), None),
         Some(_) if select.is_some() => (select.as_deref().and_then(Path::parent).map_or_else(theme::home, Path::to_owned), select),
         Some(p) if p == Path::new(bin::PLACE) => (p, None),
         Some(p) if p.is_file() => (p.parent().map(Path::to_owned).unwrap_or_default(), Some(p)),
@@ -2068,6 +2120,10 @@ fn main() {
     let mut app = App::new(w, dir, script.map_or("", |i| args.get(i + 1).map_or("", |s| s)));
     app.tabs[0].focus = file;
     app.scale = m.scale;
+    if let Some(p) = &picker {
+        p.place(w, m.scale);
+    }
+    app.pick = picker;
     APP.set(Some(app));
     // SAFETY: our own window. 0x27 = apply the new frame, keep place and size.
     unsafe {
@@ -2083,4 +2139,13 @@ fn main() {
     }
     pump();
     run_loop(pump);
+    if picking {
+        let p = APP.take().and_then(|a| a.pick).filter(|p| !p.result.is_empty());
+        let sent = p.map(|p| std::io::Write::write_all(&mut std::io::stdout(), p.answer().as_bytes()));
+        std::process::exit(match sent {
+            Some(Ok(())) => 0,
+            Some(Err(_)) => 2,
+            None => 1,
+        });
+    }
 }

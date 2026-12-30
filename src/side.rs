@@ -1,6 +1,6 @@
 //! The sidebar: bookmarks in groups, and the drives below them.
 
-use super::{App, Cmd, Hit, Typing, bin, draw::field, folders, marks, marks::Group, model};
+use super::{App, Cmd, Hit, Typing, bin, dialogs, draw::field, folders, marks, marks::Group, model};
 use kit::{
     gfx::{Align, Canvas, GLYPHS},
     win::*,
@@ -153,6 +153,8 @@ impl App {
             if h == Hit::Side {
                 let on = folders::on();
                 add("\u{E838}", if on { "Give folders back to Windows" } else { "Open folders from Windows here" }, Cmd::Folders(!on));
+                let on = dialogs::on();
+                add("\u{E8E5}", if on { "Open and save with Windows' window" } else { "Open and save in programs with Satchel" }, Cmd::Dialogs(!on));
             }
         }
         self.open_menu(at, m);
