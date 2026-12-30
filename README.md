@@ -42,7 +42,7 @@ same menu, or
 
 Restart programs that were running. This puts a small library of ours into every
 program that opens such a window, so do turn it on again after building a new
-version. Windows' own window still appears when Satchel can't do what a program
+version. (An update does that by itself.) Windows' own window still appears when Satchel can't do what a program
 asks (extra controls in the window, places that aren't on a disk) or doesn't
 start, in 32-bit programs, in those run as administrator, and in those that use
 the older kind of window.
@@ -79,6 +79,26 @@ shows it as tiles by size, coloured by kind of file; double-click goes in.
 "Largest files" lists the 200 biggest, however deep. Links are not followed, and
 files with several names (as in the Windows folder) count once per name. What is
 deleted or moved in Satchel leaves the map at once; for other changes, measure again.
+
+## Updates
+
+Once a day, when a window opens, Satchel looks for a newer release on GitHub and
+says so. The arrow that appears next to Home at the bottom of the sidebar downloads
+it, checks its signature and puts it in place; open windows go on, and new ones are
+the new version. To turn the looking off, right-click the empty part of the sidebar
+and choose "Look once a day" (`look_for_updates` in the settings). A Satchel built
+from source is left alone and doesn't have these lines in its menu.
+
+A release is one file: the library for other programs is inside `satchel.exe`.
+
+To make a release:
+
+1. Raise the version in `Cargo.toml`, commit it, and push it with a tag of the same
+   version: `git tag v0.2.0`, then `git push origin master v0.2.0`.
+2. GitHub tests and builds it and makes a draft under Releases. Download
+   `satchel.exe` from there.
+3. `.\release.ps1 <the download>` signs it and writes `update.txt` next to it.
+4. Add `update.txt` to the draft and publish it.
 
 ## Tests
 

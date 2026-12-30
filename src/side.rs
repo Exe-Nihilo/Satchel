@@ -155,6 +155,7 @@ impl App {
                 add("\u{E838}", if on { "Give folders back to Windows" } else { "Open folders from Windows here" }, Cmd::Folders(!on));
                 let on = dialogs::on();
                 add("\u{E8E5}", if on { "Open and save with Windows' window" } else { "Open and save in programs with Satchel" }, Cmd::Dialogs(!on));
+                m.extend(self.update_items());
             }
         }
         self.open_menu(at, m);
@@ -285,6 +286,14 @@ impl App {
             }
             // An empty bin is grey.
             c.text(r, Align::Center, GLYPHS, glyph * 1.2, if full { t.accent } else { t.quiet() }, symbol);
+            hits.push((r, hit));
+        }
+        if self.update_label().is_some() {
+            let r = Rect::new((dock.l + dock.r) / 2 - tall * 5 / 8, dock.t, tall * 5 / 4, tall);
+            let hit = Hit::Do(Cmd::Update);
+            let (color, a) = if hot(&hit) { over } else { picked };
+            c.fill(r, small, color, a);
+            c.text(r, Align::Center, GLYPHS, glyph * 1.2, t.accent, "\u{E896}");
             hits.push((r, hit));
         }
         let from = hits.len();

@@ -1,4 +1,5 @@
 //! The icon: a folder closed like a bag, with a flap and two buckled straps.
+//! And for releases, the library in `src/dialog` as a part of the program.
 
 use icon::*;
 
@@ -19,4 +20,13 @@ const SATCHEL: [Shape; 9] = [
 
 fn main() {
     icon("satchel", &SATCHEL);
+
+    // With both in one file an update can't leave them out of step.
+    println!("cargo:rerun-if-env-changed=SATCHEL_DIALOG");
+    let code = std::env::var("SATCHEL_DIALOG").map_or("None".to_owned(), |p| {
+        println!("cargo:rerun-if-changed={p}");
+        format!("Some(include_bytes!({p:?}))")
+    });
+    let to = std::path::Path::new(&std::env::var("OUT_DIR").unwrap()).join("dialog.rs");
+    std::fs::write(to, format!("const LIBRARY: Option<&[u8]> = {code};\n")).unwrap();
 }

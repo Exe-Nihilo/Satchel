@@ -130,6 +130,13 @@ pub fn set(on: bool) -> bool {
     ok
 }
 
+/// After an update: the new version watches, if this Satchel did.
+pub fn renew(exe: &Path) {
+    if on() && text(RUN.0, RUN.1) == format!("\"{}\" --watch", exe.display()) {
+        watch::start();
+    }
+}
+
 /// The folder we were started with. Windows hands over a drive as "C:\", and the
 /// \" in that reads as a quote. What is left, C:, would be the current folder of
 /// that drive.

@@ -429,6 +429,7 @@ impl App {
             _ if self.busy > 0 => ("working...".to_owned(), t.ansi[3]),
             Some((s, bad, _)) => (s.clone(), if *bad { t.ansi[1] } else { t.ansi[2] }),
             None => match hover.as_ref().and_then(|h| match h {
+                Hit::Do(Cmd::Update) => self.update_label(),
                 Hit::Do(c) => c.label().map(str::to_owned),
                 Hit::Go(p) if *p == theme::home() => Some("Home".into()),
                 Hit::Go(p) if p.as_os_str() == bin::PLACE => Some(match self.bin {

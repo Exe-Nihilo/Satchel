@@ -6,6 +6,7 @@
 //!   satchel --dialogs on|off    whether programs open and save with it
 //!   satchel --watch             catches Explorer windows (see watch.rs)
 //!   satchel --pick              picks something for another program (see pick.rs)
+//!   satchel --updated           finishes an update (see updates.rs)
 
 #![windows_subsystem = "windows"]
 
@@ -20,6 +21,7 @@ mod pick;
 mod pictures;
 mod side;
 mod space;
+mod updates;
 mod watch;
 
 use kit::{
@@ -181,6 +183,9 @@ enum Cmd {
     Folders(bool),
     /// Whether programs show Satchel for opening and saving.
     Dialogs(bool),
+    /// Looks for a new version of Satchel, or installs it.
+    Update,
+    LookDaily,
     /// What only a picker has.
     Pick(pick::Act),
 }
@@ -306,6 +311,8 @@ struct Settings {
     groups: Vec<Group>,
     drives_folded: bool,
     editor: String,
+    /// Once a day, when a window opens.
+    look_for_updates: bool,
     /// When the file was last written, to notice other windows' changes.
     stamp: Option<std::time::SystemTime>,
 }
@@ -343,6 +350,7 @@ impl Settings {
             groups: marks::load(j.get("groups")).unwrap_or_else(|| first_groups(places, &j)),
             drives_folded: j.get("drives_folded").bool().unwrap_or(false),
             stamp,
+            look_for_updates: j.get("look_for_updates").bool().unwrap_or(true),
             editor: j.get("editor").str().map(str::to_owned).unwrap_or_else(|| near().map_or(String::new(), |p| p.to_string_lossy().into_owned())),
         }
     }
@@ -356,6 +364,7 @@ impl Settings {
         let Some((j, groups)) = settings_json().and_then(|j| marks::load(j.get("groups")).map(|g| (j, g))) else { return false };
         self.stamp = stamp;
         self.drives_folded = j.get("drives_folded").bool().unwrap_or(false);
+        self.look_for_updates = j.get("look_for_updates").bool().unwrap_or(true);
         self.groups = groups;
         true
     }
@@ -368,6 +377,7 @@ impl Settings {
         j.set(&["editor"], self.editor.as_str().into());
         j.set(&["groups"], marks::save(&self.groups));
         j.set(&["drives_folded"], self.drives_folded.into());
+        j.set(&["look_for_updates"], self.look_for_updates.into());
         let _ = theme::write(&settings_file(), &j.pretty());
         self.stamp = settings_stamp();
     }
@@ -379,6 +389,7 @@ struct App {
     canvas: Canvas,
     live: Live,
     set: Settings,
+    updates: update::Updates,
     tabs: Vec<Tab>,
     tab: usize,
     next: u64,
@@ -621,6 +632,7 @@ impl App {
             canvas: Canvas::new(1, 1),
             live: Live::start(store),
             set: Settings::load(&places),
+            updates: updates::new(settings_file().with_file_name("")),
             tabs: vec![],
             tab: 0,
             next: 1,
@@ -1274,6 +1286,11 @@ impl App {
             Cmd::Reveal => first.into_iter().for_each(|e| self.reveal_file(&e.path)),
             _ if self.run_side(c) => {}
             Cmd::Bin => drop(win::open("explorer.exe", "shell:RecycleBinFolder")),
+            Cmd::Update => self.update(),
+            Cmd::LookDaily => {
+                self.set.look_for_updates ^= true;
+                self.set.save();
+            }
             Cmd::Folders(on) => match (folders::set(on), on) {
                 (true, true) => self.say("Windows now opens folders in Satchel", false),
                 (true, false) => self.say("Windows opens folders as it did before", false),
@@ -1990,6 +2007,7 @@ impl App {
 
     fn tick(&mut self) {
         self.ticks += 1;
+        self.poll_updates();
         if self.live.poll() {
             self.pictures.recolor();
             self.restyle();
@@ -2059,6 +2077,8 @@ impl App {
                 }
                 "drop" => self.dropped(fileops::pack(&[PathBuf::from(arg)])),
                 "undo" => self.run(Cmd::Undo),
+                "update" => self.run(Cmd::Update),
+                "side" => self.side_context(Hit::Side, Point { x: 60, y: 60 }),
                 "menu" => self.context(Point { x: self.area.l + self.area.w() / 3, y: self.area.t + self.row * 2 }),
                 "accept" => self.run(Cmd::Pick(pick::Act::Accept)),
                 "sure" => self.run(Cmd::Pick(pick::Act::Sure)),
@@ -2088,6 +2108,9 @@ fn main() {
     }
     if args.first().is_some_and(|a| a == "--watch") {
         return watch::run();
+    }
+    if args.first().is_some_and(|a| a == "--updated") {
+        return updates::finish();
     }
     let picker = args.first().is_some_and(|a| a == "--pick").then(|| {
         let mut s = vec![];
@@ -2124,6 +2147,10 @@ fn main() {
         p.place(w, m.scale);
     }
     app.pick = picker;
+    // Someone who picks a file waits for that only.
+    if !picking {
+        app.updates.start(app.set.look_for_updates);
+    }
     APP.set(Some(app));
     // SAFETY: our own window. 0x27 = apply the new frame, keep place and size.
     unsafe {
