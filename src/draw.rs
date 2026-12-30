@@ -3,7 +3,7 @@
 use super::{App, bin, Cmd, Hit, SOLID, STRIP, Typing, model, model::Field, model::Sort};
 use kit::{
     fileops,
-    gfx::{Align, Canvas, GLYPHS, panel},
+    gfx::{Align, Canvas, GLYPHS, panel, window_buttons},
     win::*,
 };
 use theme::{Blur, Rgb, Theme};
@@ -81,8 +81,8 @@ impl App {
         let button = |c: &Canvas, hits: &mut Vec<(Rect, Hit)>, r: Rect, g: &str, cmd: Cmd, on: bool, color: Rgb| {
             let h = Hit::Do(cmd);
             let hot = hover.as_ref() == Some(&h) && on;
-            // Closing and deleting are red only while the mouse is on them.
-            let red = hot && matches!(cmd, Cmd::Close | Cmd::Recycle);
+            // Deleting is red only while the mouse is on it.
+            let red = hot && matches!(cmd, Cmd::Recycle);
             if hot {
                 c.fill(r.shrink(px(2.0)), small, if red { t.ansi[1] } else { over.0 }, if red { 0.16 } else { over.1 });
             }
@@ -95,12 +95,11 @@ impl App {
             button(&c, &mut hits, Rect::new(x, top, bar, bar), g, cmd, on, t.accent);
             x += bar;
         }
-        let mut right = all.r - gap;
-        let max = if whole { "\u{E923}" } else { "\u{E922}" };
-        for (g, cmd, color) in [("\u{E8BB}", Cmd::Close, t.quiet()), (max, Cmd::Maximise, t.quiet()), ("\u{E921}", Cmd::Minimise, t.quiet())] {
-            right -= bar;
-            button(&c, &mut hits, Rect::new(right, top, bar, bar), g, cmd, true, color);
-        }
+        let ends = [Cmd::Close, Cmd::Maximise, Cmd::Minimise];
+        let hot = ends.iter().position(|e| hover == Some(Hit::Do(*e)));
+        let places = window_buttons(&c, &t, s, Rect { b: STRIP.get(), ..all }, top + bar / 2, whole, hot);
+        let mut right = places[2].l;
+        hits.extend(places.into_iter().zip(ends.map(Hit::Do)));
         right -= bar + px(6.0);
         button(&c, &mut hits, Rect::new(right, top, bar, bar), if self.set.grid { "\u{E8FD}" } else { "\u{E80A}" }, Cmd::View, true, t.accent);
         right -= bar;
